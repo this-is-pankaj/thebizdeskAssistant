@@ -6,3 +6,7 @@ extractor/output/*.csv
 extractor/output/*.log
 catalogue_prep/sku_draft.json
 *.pdf
+build/
+dist/
+*.exe
+*.spec

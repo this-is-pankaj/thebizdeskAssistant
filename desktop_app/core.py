@@ -9,6 +9,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import threading
 import webbrowser
 from dataclasses import dataclass, asdict
@@ -22,10 +23,22 @@ except ImportError:  # pragma: no cover
     winsound = None  # type: ignore[assignment]
 
 
-DEFAULT_INPUT_DIR = str(Path.home() / "Downloads" / "gem_tenders")
+IS_FROZEN = bool(getattr(sys, "frozen", False))
+BUNDLE_DIR = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parents[1]))
 ROOT_DIR = Path(__file__).resolve().parents[1]
-DEFAULT_OUTPUT_CSV = str(ROOT_DIR / "extractor" / "output" / "gem_bids.csv")
-DEFAULT_SKU_JSON = str(ROOT_DIR / "catalogue_prep" / "sku_draft.json")
+USER_DATA_DIR = Path.home() / "Documents" / "thebizdeskAssistant"
+
+DEFAULT_INPUT_DIR = str(Path.home() / "Downloads" / "gem_tenders")
+DEFAULT_OUTPUT_CSV = str(
+    (USER_DATA_DIR / "gem_bids.csv")
+    if IS_FROZEN
+    else (ROOT_DIR / "extractor" / "output" / "gem_bids.csv")
+)
+DEFAULT_SKU_JSON = str(
+    (USER_DATA_DIR / "sku_draft.json")
+    if IS_FROZEN
+    else (ROOT_DIR / "catalogue_prep" / "sku_draft.json")
+)
 SETTINGS_PATH = Path.home() / ".thebizdeskAssistant" / "desktop_settings.json"
 
 

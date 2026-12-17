@@ -30,6 +30,7 @@ if str(ROOT_DIR / "catalogue_prep") not in sys.path:
     sys.path.insert(0, str(ROOT_DIR / "catalogue_prep"))
 
 from desktop_app.core import (  # noqa: E402
+    BUNDLE_DIR,
     DesktopSettings,
     calculate_next_bid,
     evaluate_bid_guardrail,
@@ -70,6 +71,13 @@ class BizDeskDesktopApp:
         self.root.geometry("1040x700")
         self.root.minsize(900, 600)
         self.root.configure(bg=PALETTE["surface"])
+
+        ico_path = BUNDLE_DIR / "desktop_app" / "assets" / "app.ico"
+        if ico_path.exists():
+            try:
+                self.root.iconbitmap(str(ico_path))
+            except Exception:
+                pass
 
         self.settings: DesktopSettings = load_settings()
         self.all_rows: List[Dict[str, str]] = []
@@ -806,7 +814,7 @@ class BizDeskDesktopApp:
         if not csv_path.exists():
             messagebox.showinfo("Missing CSV", "Run 'Extract All PDFs' first to create gem_bids.csv.")
             return
-        payload = build_sku_drafts(csv_path, ROOT_DIR / "catalogue_prep" / "schema_template.json")
+        payload = build_sku_drafts(csv_path, BUNDLE_DIR / "catalogue_prep" / "schema_template.json")
         out_json.parent.mkdir(parents=True, exist_ok=True)
         out_json.write_text(json.dumps(payload, indent=2, ensure_ascii=False), encoding="utf-8")
         self.sku_items = payload.get("items", [])
@@ -886,7 +894,31 @@ class BizDeskDesktopApp:
         self.root.destroy()
 
 
-def main() -> int:
+def run_self_test() -> int:
+    """Verify bundled imports, schema resource, and Tkinter initialization (for frozen .exe testing)."""
+    import pandas  # noqa: F401
+    import pdfplumber  # noqa: F401
+    import pymupdf  # noqa: F401
+
+    schema_path = BUNDLE_DIR / "catalogue_prep" / "schema_template.json"
+    if not schema_path.exists():
+        raise FileNotFoundError(f"Missing bundled schema_template.json at {schema_path}")
+
+    root = tk.Tk()
+    root.withdraw()
+    try:
+        BizDeskDesktopApp(root)
+        root.update_idletasks()
+    finally:
+        root.destroy()
+    print("SELF_TEST_OK")
+    return 0
+
+
+def main(argv: Optional[List[str]] = None) -> int:
+    args = argv if argv is not None else sys.argv[1:]
+    if "--self-test" in args:
+        return run_self_test()
     root = tk.Tk()
     BizDeskDesktopApp(root)
     root.mainloop()
