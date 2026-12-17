@@ -103,3 +103,15 @@ If a GeM portal update breaks a field:
   ```bash
   python -m unittest discover -s tests -p "test_*.py" -v
   ```
+
+---
+
+## 6. Standalone Lightweight Desktop App (`desktop_app/`)
+
+**thebizdeskAssistant** also includes an independent **Python Tkinter Desktop Workbench** (`desktop_app/app.py`) with zero extra dependencies beyond the `extractor/` environment:
+
+- **Launch directly on Windows:** Double-click `desktop_app/launch_desktop.bat` (or run `python desktop_app/app.py`).
+- **Tab 1 — PDF Extractor & Tenders:** Browse your PDF folder, run batch extraction or live 5-second watch mode, search/filter extracted tenders, inspect BOQ/technical specs, and open source PDFs or `gem_bids.csv` in Excel.
+- **Tab 2 — Auction Guard (Standalone):** Independent countdown timer, compliant counter-bid calculator (`Fixed ₹` / `%`), Floor Price protection, Windows chime alerts, and one-click clipboard copy.
+- **Tab 3 — Catalogue Drafts:** One-click `sku_draft.json` generation and specification inspector.
+- **Tab 4 — Portal & Settings:** Launches `https://*.gem.gov.in` in a dedicated Edge/Chrome `--app` window without requiring any browser extension.
