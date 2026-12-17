@@ -1,0 +1,52 @@
+{
+  "manifest_version": 3,
+  "name": "thebizdeskAssistant",
+  "version": "1.0.0",
+  "description": "Local-first, human-in-the-loop productivity assistant for GeM sellers: Bid/RA collector, Reverse Auction Guard, and Catalogue helper.",
+  "permissions": [
+    "storage",
+    "downloads",
+    "activeTab",
+    "scripting",
+    "notifications",
+    "alarms"
+  ],
+  "host_permissions": [
+    "https://*.gem.gov.in/*"
+  ],
+  "content_security_policy": {
+    "extension_pages": "script-src 'self'; object-src 'self'"
+  },
+  "action": {
+    "default_popup": "popup/popup.html",
+    "default_title": "thebizdeskAssistant",
+    "default_icon": {
+      "16": "assets/icon16.png",
+      "48": "assets/icon48.png",
+      "128": "assets/icon128.png"
+    }
+  },
+  "icons": {
+    "16": "assets/icon16.png",
+    "48": "assets/icon48.png",
+    "128": "assets/icon128.png"
+  },
+  "background": {
+    "service_worker": "background.js"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://*.gem.gov.in/*"
+      ],
+      "js": [
+        "config/selectors.js",
+        "content/shared_ui.js",
+        "content/content_bids.js",
+        "content/content_auction.js",
+        "content/content_catalogue.js"
+      ],
+      "run_at": "document_idle"
+    }
+  ]
+}

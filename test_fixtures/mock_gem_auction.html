@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Mock GeM Reverse Auction Live Screen</title>
+  <style>
+    body { font-family: sans-serif; margin: 24px; background: #f8fafc; color: #0f172a; }
+    .panel { background: #fff; border: 1px solid #cbd5e1; border-radius: 10px; padding: 18px; max-width: 560px; }
+    .row { display: flex; justify-content: space-between; margin-bottom: 10px; }
+    .val { font-weight: 700; font-variant-numeric: tabular-nums; }
+    input, button { padding: 8px 12px; font-size: 14px; }
+  </style>
+</head>
+<body>
+  <div id="ra-live-container" class="panel" data-gem-role="ra-container">
+    <h2>Live Reverse Auction</h2>
+    <div class="row">
+      <span>RA Number:</span>
+      <span id="ra_number" class="val" data-gem-field="ra_number">GEM/2026/R/908877</span>
+    </div>
+    <div class="row">
+      <span>Current L1 Price:</span>
+      <span id="current_l1_price" class="val" data-gem-field="current_l1">₹4,85,500.00</span>
+    </div>
+    <div class="row">
+      <span>Your Status:</span>
+      <span id="seller_ra_status" class="val" data-gem-field="seller_status">OUTBID (Rank L2)</span>
+    </div>
+    <div class="row">
+      <span>Time Remaining:</span>
+      <span id="ra_timer" class="val" data-gem-field="time_remaining">00:00:45</span>
+    </div>
+    <div class="row">
+      <span>Minimum Decrement Rule:</span>
+      <span id="min_decrement_rule" class="val" data-gem-field="min_decrement">Min Decrement: ₹500</span>
+    </div>
+    <hr>
+    <div class="row">
+      <label for="counter_bid_amount">Your Counter Bid (₹):</label>
+      <input id="counter_bid_amount" data-gem-field="counter_bid_input" type="text" placeholder="Enter amount">
+    </div>
+    <button id="submit_ra_bid" data-gem-field="submit_bid_btn" type="button">Submit Bid (Proceed to OTP/DSC)</button>
+    <p id="mockSubmitFeedback"></p>
+  </div>
+
+  <script>
+    document.getElementById('submit_ra_bid').addEventListener('click', () => {
+      const val = document.getElementById('counter_bid_amount').value;
+      document.getElementById('mockSubmitFeedback').textContent = 'Staged submission triggered for ₹' + val + ' — awaiting OTP/DSC.';
+    });
+  </script>
+</body>
+</html>

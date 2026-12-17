@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Mock GeM Bid / RA Listing Page</title>
+  <style>
+    body { font-family: sans-serif; margin: 24px; background: #f5f7fa; color: #1e293b; }
+    .toolbar { display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; }
+    .card { background: #fff; border: 1px solid #cbd5e1; border-radius: 8px; padding: 14px; margin-bottom: 12px; }
+    .block_header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+    .bid_no a { font-weight: 700; color: #1d4ed8; text-decoration: none; }
+    .badge { background: #e0f2fe; color: #0369a1; padding: 2px 8px; border-radius: 12px; font-size: 12px; font-weight: 700; }
+    .meta-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px; font-size: 13px; }
+    .pagination { display: flex; gap: 8px; list-style: none; padding: 0; }
+    .pagination li a { padding: 6px 10px; border: 1px solid #cbd5e1; border-radius: 4px; text-decoration: none; color: #1e293b; }
+    .pagination li.active a { background: #1d4ed8; color: #fff; border-color: #1d4ed8; }
+  </style>
+</head>
+<body>
+  <div class="toolbar">
+    <h1>Mock GeM Ongoing Bids &amp; RAs (Offline Test Fixture)</h1>
+    <button id="toggleSessionTimeout" type="button">Simulate Session Timeout</button>
+  </div>
+
+  <div id="pagi_content" data-gem-role="bids-list">
+    <div class="card block" data-gem-role="bid-card" data-bid-no="GEM/2026/B/1001001">
+      <div class="block_header">
+        <span class="bid_no"><a data-gem-field="bid_number" href="https://bidplus.gem.gov.in/showbidDocument/1001001">GEM/2026/B/1001001</a></span>
+        <span class="badge bid-type-badge" data-gem-field="bid_type">BID</span>
+      </div>
+      <div class="meta-grid">
+        <div><strong>Items:</strong> <span class="bid-items" data-gem-field="items_summary">All in One PC (V2)</span></div>
+        <div><strong>Quantity:</strong> <span class="bid-quantity" data-gem-field="quantity">25</span></div>
+        <div><strong>Department:</strong> <span class="buyer-dept" data-gem-field="buyer_department">Ministry of Defence / Department of Military Affairs</span></div>
+        <div><strong>Start Date:</strong> <span class="start_date" data-gem-field="start_date">10-12-2026 10:00 AM</span></div>
+        <div><strong>End Date:</strong> <span class="end_date" data-gem-field="end_date">24-12-2026 03:00 PM</span></div>
+        <div><a class="download-bid-pdf" data-gem-field="pdf_url" href="https://bidplus.gem.gov.in/showbidDocument/1001001">Download Bid PDF</a></div>
+      </div>
+    </div>
+
+    <div class="card block" data-gem-role="bid-card" data-bid-no="GEM/2026/R/1001002">
+      <div class="block_header">
+        <span class="bid_no"><a data-gem-field="bid_number" href="https://bidplus.gem.gov.in/showbidDocument/1001002">GEM/2026/R/1001002</a></span>
+        <span class="badge bid-type-badge" data-gem-field="bid_type">RA</span>
+      </div>
+      <div class="meta-grid">
+        <div><strong>Items:</strong> <span class="bid-items" data-gem-field="items_summary">Online UPS 10 KVA</span></div>
+        <div><strong>Quantity:</strong> <span class="bid-quantity" data-gem-field="quantity">12</span></div>
+        <div><strong>Department:</strong> <span class="buyer-dept" data-gem-field="buyer_department">Ministry of Health and Family Welfare</span></div>
+        <div><strong>Start Date:</strong> <span class="start_date" data-gem-field="start_date">11-12-2026 11:00 AM</span></div>
+        <div><strong>End Date:</strong> <span class="end_date" data-gem-field="end_date">25-12-2026 05:00 PM</span></div>
+        <div><a class="download-bid-pdf" data-gem-field="pdf_url" href="https://bidplus.gem.gov.in/showbidDocument/1001002">Download RA PDF</a></div>
+      </div>
+    </div>
+
+    <div class="card block" data-gem-role="bid-card" data-bid-no="GEM/2026/B/1001003">
+      <div class="block_header">
+        <span class="bid_no"><a data-gem-field="bid_number" href="https://bidplus.gem.gov.in/showbidDocument/1001003">GEM/2026/B/1001003</a></span>
+        <span class="badge bid-type-badge" data-gem-field="bid_type">BID</span>
+      </div>
+      <div class="meta-grid">
+        <div><strong>Items:</strong> <span class="bid-items" data-gem-field="items_summary">Multifunction Printer Laser</span></div>
+        <div><strong>Quantity:</strong> <span class="bid-quantity" data-gem-field="quantity">40</span></div>
+        <div><strong>Department:</strong> <span class="buyer-dept" data-gem-field="buyer_department">Department of Higher Education</span></div>
+        <div><strong>Start Date:</strong> <span class="start_date" data-gem-field="start_date">12-12-2026 09:00 AM</span></div>
+        <div><strong>End Date:</strong> <span class="end_date" data-gem-field="end_date">26-12-2026 02:00 PM</span></div>
+        <div><a class="download-bid-pdf" data-gem-field="pdf_url" href="https://bidplus.gem.gov.in/showbidDocument/1001003">Download Bid PDF</a></div>
+      </div>
+    </div>
+  </div>
+
+  <ul class="pagination">
+    <li class="active"><a data-gem-role="active-page" href="#page1">1</a></li>
+    <li><a href="#page2">2</a></li>
+    <li class="next"><a data-gem-role="next-page" rel="next" href="#page2">Next</a></li>
+  </ul>
+
+  <script>
+    document.getElementById('toggleSessionTimeout').addEventListener('click', () => {
+      const div = document.createElement('div');
+      div.className = 'login-box';
+      div.textContent = 'Session Expired. Please login again.';
+      document.body.prepend(div);
+    });
+  </script>
+</body>
+</html>

@@ -1,0 +1,8 @@
+__pycache__/
+*.py[cod]
+.venv/
+extractor/.venv/
+extractor/output/*.csv
+extractor/output/*.log
+catalogue_prep/sku_draft.json
+*.pdf

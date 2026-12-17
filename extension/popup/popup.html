@@ -1,0 +1,262 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>thebizdeskAssistant</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <div class="app-shell">
+    <header class="app-header">
+      <div class="brand">
+        <img src="../assets/icon48.png" alt="thebizdeskAssistant" class="brand-icon" width="24" height="24">
+        <div>
+          <h1 class="brand-title">thebizdeskAssistant</h1>
+          <p class="brand-subtitle">Local-First Human-in-the-Loop Assistant</p>
+        </div>
+      </div>
+      <span id="globalModeBadge" class="status-pill status-neutral">IDLE</span>
+    </header>
+
+    <nav class="tab-nav" role="tablist" aria-label="Co-Pilot Modules">
+      <button class="tab-btn active" role="tab" aria-selected="true" data-tab="bids">Bids</button>
+      <button class="tab-btn" role="tab" aria-selected="false" data-tab="auction">Auction Guard</button>
+      <button class="tab-btn" role="tab" aria-selected="false" data-tab="catalogue">Catalogue</button>
+      <button class="tab-btn" role="tab" aria-selected="false" data-tab="settings">Settings</button>
+    </nav>
+
+    <main class="tab-panels">
+      <!-- TAB 1: BID COLLECTOR -->
+      <section id="tab-bids" class="tab-panel active" role="tabpanel">
+        <div id="bidsConnectionBanner" class="banner banner-neutral">
+          <span class="banner-dot"></span>
+          <span id="bidsConnectionText">Open a GeM Bid/RA list page to begin</span>
+        </div>
+
+        <div class="card">
+          <h2 class="card-title">Collection Options</h2>
+          <label class="checkbox-row">
+            <input type="checkbox" id="optSkipDownloaded" checked>
+            <span>Skip already downloaded Bid Numbers</span>
+          </label>
+          <div class="checkbox-row split-row">
+            <label class="checkbox-inline">
+              <input type="checkbox" id="optAutoPaginate">
+              <span>Auto-advance pagination</span>
+            </label>
+            <div class="inline-field">
+              <label for="optMaxPages" class="muted-label">Max pages</label>
+              <input type="number" id="optMaxPages" class="input-sm tabular" min="1" max="10" value="3">
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="telemetry-header">
+            <span class="card-title">Download Queue</span>
+            <span id="queueCounterText" class="tabular muted-text">0 / 0</span>
+          </div>
+          <div class="progress-track" aria-label="Download progress">
+            <div id="queueProgressBar" class="progress-fill" style="width: 0%;"></div>
+          </div>
+          <p id="queueCountdownText" class="telemetry-subtext tabular">Idle — Ready to scan current page</p>
+
+          <div class="btn-row">
+            <button id="btnStartCollect" class="btn btn-primary">Start Collecting</button>
+            <button id="btnPauseResume" class="btn btn-secondary" disabled>Pause</button>
+            <button id="btnStopCollect" class="btn btn-danger" disabled>Stop</button>
+          </div>
+        </div>
+
+        <div class="card compact-card">
+          <div class="split-row">
+            <div>
+              <h2 class="card-title">Quick Index Export</h2>
+              <p class="muted-text small-copy">Save visible Bid/RA metadata before PDF parsing.</p>
+            </div>
+            <button id="btnExportListCsv" class="btn btn-outline">Export CSV</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 2: AUCTION GUARD -->
+      <section id="tab-auction" class="tab-panel" role="tabpanel">
+        <div class="card telemetry-card">
+          <div class="split-row">
+            <div>
+              <span class="micro-label">Detected RA Number</span>
+              <div id="raNumberDisplay" class="ra-id tabular">--</div>
+            </div>
+            <span id="raSellerStatusPill" class="status-pill status-neutral">NO AUCTION</span>
+          </div>
+
+          <div class="metrics-grid">
+            <div class="metric-box">
+              <span class="micro-label">Current L1 Price</span>
+              <div id="raCurrentL1Display" class="metric-value tabular">--</div>
+            </div>
+            <div class="metric-box">
+              <span class="micro-label">Time Remaining</span>
+              <div id="raTimeRemainingDisplay" class="metric-value tabular">--</div>
+            </div>
+          </div>
+          <p id="raMinDecrementHint" class="muted-text small-copy tabular">Waiting for live GeM Reverse Auction tab…</p>
+        </div>
+
+        <div class="card">
+          <div class="split-row">
+            <h2 class="card-title">Financial Guardrails</h2>
+            <span id="raArmedIndicator" class="status-pill status-neutral">DISARMED</span>
+          </div>
+
+          <div class="form-grid">
+            <div class="form-group">
+              <label for="inputFloorPrice">Floor Price (₹)</label>
+              <input type="number" id="inputFloorPrice" class="tabular" min="1" step="1" placeholder="e.g. 485000">
+            </div>
+
+            <div class="form-group">
+              <label for="inputDecrementType">Decrement Type</label>
+              <select id="inputDecrementType">
+                <option value="fixed">Fixed (₹)</option>
+                <option value="percent">Percentage (%)</option>
+              </select>
+            </div>
+
+            <div class="form-group">
+              <label for="inputDecrementValue">Decrement Step</label>
+              <input type="number" id="inputDecrementValue" class="tabular" min="0.01" step="any" placeholder="e.g. 500">
+            </div>
+
+            <div class="form-group">
+              <label for="inputTriggerWindow">Trigger Window (s)</label>
+              <input type="number" id="inputTriggerWindow" class="tabular" min="15" max="300" step="1" value="60">
+            </div>
+          </div>
+
+          <div class="form-group">
+            <label for="inputAssistMode">Assist Mode</label>
+            <select id="inputAssistMode">
+              <option value="stage_alert">Stage Bid + Chime Alert (Recommended)</option>
+              <option value="stage_submit">Stage + Click Submit (Stops at OTP/DSC)</option>
+            </select>
+          </div>
+
+          <p id="guardrailValidationMsg" class="validation-error hidden" role="alert"></p>
+
+          <div id="armConfirmBox" class="confirm-box hidden">
+            <p id="armConfirmSummary" class="confirm-text"></p>
+            <div class="btn-row">
+              <button id="btnConfirmArm" class="btn btn-primary">Confirm &amp; Arm</button>
+              <button id="btnCancelArm" class="btn btn-secondary">Cancel</button>
+            </div>
+          </div>
+
+          <div class="btn-row" id="armControlRow">
+            <button id="btnArmGuard" class="btn btn-primary">Arm Auction Guard</button>
+            <button id="btnDisarmGuard" class="btn btn-danger hidden">Disarm Guard</button>
+          </div>
+        </div>
+
+        <details class="card audit-details">
+          <summary class="audit-summary">
+            <span>Local Audit Log</span>
+            <span id="auditCountBadge" class="muted-text tabular">0 events</span>
+          </summary>
+          <div class="audit-body">
+            <div class="audit-actions">
+              <button id="btnClearAuditLog" class="btn-link">Clear Log</button>
+            </div>
+            <ul id="auditLogList" class="audit-list">
+              <li class="muted-text small-copy">No auction events recorded yet.</li>
+            </ul>
+          </div>
+        </details>
+      </section>
+
+      <!-- TAB 3: CATALOGUE HELPER (PHASE 2) -->
+      <section id="tab-catalogue" class="tab-panel" role="tabpanel">
+        <div class="card">
+          <h2 class="card-title">Load Parsed Tender Data</h2>
+          <p class="muted-text small-copy">Load a local <code>gem_bids.csv</code> or <code>sku_draft.json</code> file (processed 100% offline).</p>
+          <div class="file-upload-row">
+            <input type="file" id="catalogueFileInput" accept=".csv,.json">
+          </div>
+          <p id="catalogueLoadStatus" class="muted-text small-copy">No file loaded.</p>
+        </div>
+
+        <div class="card">
+          <div class="split-row">
+            <h2 class="card-title">Extracted Item Inspector</h2>
+            <select id="catalogueItemSelect" class="select-compact" disabled>
+              <option value="">Select item…</option>
+            </select>
+          </div>
+          <div id="catalogueSpecPreview" class="spec-preview muted-text small-copy">
+            Load a CSV or SKU draft JSON to preview normalized specs and pre-fill GeM catalogue text fields.
+          </div>
+          <div class="btn-row">
+            <button id="btnCopySpecs" class="btn btn-secondary" disabled>Copy Specs</button>
+            <button id="btnPrefillCatalogue" class="btn btn-primary" disabled>Pre-fill Active Form</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 4: SETTINGS & SELECTORS -->
+      <section id="tab-settings" class="tab-panel" role="tabpanel">
+        <div class="card">
+          <h2 class="card-title">Download &amp; Pacing</h2>
+          <div class="form-group">
+            <label for="inputSubfolder">Download Subfolder (under Chrome Downloads)</label>
+            <input type="text" id="inputSubfolder" value="gem_tenders" placeholder="gem_tenders">
+          </div>
+          <div class="form-grid">
+            <div class="form-group">
+              <label for="inputMinDelay">Min Delay (sec)</label>
+              <input type="number" id="inputMinDelay" class="tabular" min="3.5" max="10.0" step="0.5" value="3.5">
+            </div>
+            <div class="form-group">
+              <label for="inputMaxDelay">Max Delay (sec)</label>
+              <input type="number" id="inputMaxDelay" class="tabular" min="3.5" max="10.0" step="0.5" value="7.0">
+            </div>
+          </div>
+          <div class="split-row">
+            <span id="downloadedRegistryCount" class="muted-text small-copy tabular">0 downloaded Bid IDs tracked</span>
+            <button id="btnClearHistory" class="btn-link">Clear History</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <h2 class="card-title">Alerts &amp; Audio</h2>
+          <label class="checkbox-row">
+            <input type="checkbox" id="optDesktopNotifications" checked>
+            <span>Enable Desktop Notifications</span>
+          </label>
+          <div class="btn-row">
+            <button id="btnTestChime" class="btn btn-secondary">Test Chime (Web Audio)</button>
+            <button id="btnSaveSettings" class="btn btn-primary">Save Settings</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <h2 class="card-title">Selector Maintenance (selectors.json)</h2>
+          <p class="muted-text small-copy">Patch GeM DOM selectors without modifying extension code.</p>
+          <div class="btn-row">
+            <button id="btnExportSelectors" class="btn btn-outline">Export JSON</button>
+            <label class="btn btn-outline file-btn">
+              Import JSON
+              <input type="file" id="inputImportSelectors" accept=".json" hidden>
+            </label>
+            <button id="btnResetSelectors" class="btn btn-secondary">Reset Defaults</button>
+          </div>
+          <p id="selectorStatusMsg" class="muted-text small-copy"></p>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <script src="../config/selectors.js"></script>
+  <script src="popup.js"></script>
+</body>
+</html>

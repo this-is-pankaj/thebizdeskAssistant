@@ -1,0 +1,19 @@
+{
+  "schema_version": "1.0.0",
+  "description": "Phase 2 GeM Catalogue SKU Draft Schema",
+  "item_template": {
+    "sku_id": "",
+    "source_bid_number": "",
+    "category": "",
+    "title": "",
+    "uom": "",
+    "reference_quantity": "",
+    "specs_summary": "",
+    "attributes": {},
+    "compliance_notes": {
+      "mse_exemption": "",
+      "startup_exemption": "",
+      "delivery_days": ""
+    }
+  }
+}
