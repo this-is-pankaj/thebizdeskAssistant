@@ -9,14 +9,17 @@ sys.path.insert(0, str(ROOT_DIR))
 
 from desktop_app.core import (
     DesktopSettings,
+    build_browser_args,
     calculate_next_bid,
+    chrome_has_extension,
     evaluate_bid_guardrail,
     filter_tender_rows,
     format_duration,
     format_inr,
-    is_allowed_gem_url,
+    get_bundled_extension_dir,
     load_bids_csv,
     load_settings,
+    normalize_portal_url,
     parse_remaining_seconds,
     parse_rupee_amount,
     save_settings,
@@ -78,14 +81,36 @@ class TestDesktopAppCore(unittest.TestCase):
         self.assertEqual(ok["next_bid"], 485000.0)
         self.assertEqual(calculate_next_bid(500000, "percent", 1), 495000.0)
 
-    def test_time_and_url_security(self):
+    def test_time_and_url_normalization(self):
         self.assertEqual(parse_remaining_seconds("01:30"), 90.0)
         self.assertEqual(parse_remaining_seconds("00:01:05"), 65.0)
         self.assertEqual(format_duration(90), "01:30")
-        self.assertTrue(is_allowed_gem_url("https://bidplus.gem.gov.in/all-bids"))
-        self.assertTrue(is_allowed_gem_url("https://gem.gov.in"))
-        self.assertFalse(is_allowed_gem_url("http://gem.gov.in"))
-        self.assertFalse(is_allowed_gem_url("https://gem.gov.in.evil.example"))
+        self.assertEqual(normalize_portal_url("https://bidplus.gem.gov.in/all-bids"), "https://bidplus.gem.gov.in/all-bids")
+        self.assertEqual(normalize_portal_url("https://www.ireps.gov.in"), "https://www.ireps.gov.in")
+        self.assertEqual(normalize_portal_url("ireps.gov.in"), "https://ireps.gov.in")
+        self.assertEqual(normalize_portal_url("http://localhost:8080"), "http://localhost:8080")
+        with self.assertRaises(ValueError):
+            normalize_portal_url("")
+        with self.assertRaises(ValueError):
+            normalize_portal_url("javascript:alert(1)")
+
+    def test_browser_args_and_bundled_extension(self):
+        plain = build_browser_args("b.exe", "https://x.in", True)
+        self.assertEqual(plain, ["b.exe", "--app=https://x.in"])
+        ext = build_browser_args("b.exe", "https://x.in", True, Path("C:/ext"))
+        self.assertTrue(any(a.startswith("--load-extension=") for a in ext))
+        self.assertFalse(any(a.startswith("--app=") for a in ext))
+        self.assertTrue((get_bundled_extension_dir() / "manifest.json").exists())
+
+    def test_chrome_extension_detection(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            ext = Path(tmp) / "ext"
+            base = Path(tmp) / "User Data"
+            (base / "Default").mkdir(parents=True)
+            self.assertFalse(chrome_has_extension(base, ext))
+            escaped = str(ext).replace("\\", "\\\\")
+            (base / "Default" / "Secure Preferences").write_text('{"path":"%s"}' % escaped, encoding="utf-8")
+            self.assertTrue(chrome_has_extension(base, ext))
 
     def test_settings_and_csv_filter(self):
         with tempfile.TemporaryDirectory() as tmp:

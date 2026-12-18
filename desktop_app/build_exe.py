@@ -35,6 +35,8 @@ def main() -> int:
         "--add-data",
         f"{schema_path};catalogue_prep",
         "--add-data",
+        f"{ROOT_DIR / 'extension'};extension",
+        "--add-data",
         f"{icon_path};desktop_app/assets",
         "--hidden-import",
         "parsers.gem_bid_parser",

@@ -12,7 +12,8 @@
     "alarms"
   ],
   "host_permissions": [
-    "https://*.gem.gov.in/*"
+    "https://*/*",
+    "http://*/*"
   ],
   "content_security_policy": {
     "extension_pages": "script-src 'self'; object-src 'self'"
@@ -37,14 +38,28 @@
   "content_scripts": [
     {
       "matches": [
-        "https://*.gem.gov.in/*"
+        "https://*/*",
+        "http://*/*"
       ],
       "js": [
         "config/selectors.js",
         "content/shared_ui.js",
         "content/content_bids.js",
         "content/content_auction.js",
+        "content/inpage_panel.js",
         "content/content_catalogue.js"
+      ],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "https://*/*",
+        "http://*/*"
+      ],
+      "all_frames": true,
+      "js": [
+        "config/selectors.js",
+        "content/selector_picker.js"
       ],
       "run_at": "document_idle"
     }

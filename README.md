@@ -119,4 +119,4 @@ If a GeM portal update breaks a field:
 - **Tab 1 — PDF Extractor & Tenders:** Browse your PDF folder, run batch extraction or live 5-second watch mode, search/filter extracted tenders, inspect BOQ/technical specs, and open source PDFs or `gem_bids.csv` in Excel.
 - **Tab 2 — Auction Guard (Standalone):** Independent countdown timer, compliant counter-bid calculator (`Fixed ₹` / `%`), Floor Price protection, Windows chime alerts, and one-click clipboard copy.
 - **Tab 3 — Catalogue Drafts:** One-click `sku_draft.json` generation and specification inspector.
-- **Tab 4 — Portal & Settings:** Launches `https://*.gem.gov.in` in a dedicated Edge/Chrome `--app` window without requiring any browser extension.
+- **Tab 4 — Portal & Settings:** Launches any procurement portal (GeM, IREPS, eProcure, or custom URL) in a dedicated Edge/Chrome `--app` window without requiring any browser extension.

@@ -37,7 +37,7 @@ from desktop_app.core import (  # noqa: E402
     filter_tender_rows,
     format_duration,
     format_inr,
-    launch_gem_portal,
+    launch_portal_window,
     load_bids_csv,
     load_settings,
     parse_remaining_seconds,
@@ -137,7 +137,7 @@ class BizDeskDesktopApp:
         ).pack(anchor="w")
         tk.Label(
             title_col,
-            text="Standalone Local-First GeM Workbench (PDF Extractor • Auction Guard • Catalogue)",
+            text="Standalone Local-First Procurement Workbench (PDF Extractor • Auction Guard • Catalogue)",
             font=("Segoe UI", 9),
             bg=PALETTE["card"],
             fg=PALETTE["muted"],
@@ -158,9 +158,9 @@ class BizDeskDesktopApp:
         self.header_status_lbl.pack(side="left", padx=(0, 10))
         ttk.Button(
             header_actions,
-            text="Open GeM Portal Window",
+            text="Open Portal Window",
             style="Primary.TButton",
-            command=self._quick_open_gem,
+            command=self._quick_open_portal,
         ).pack(side="left")
 
         # Main Notebook
@@ -390,15 +390,19 @@ class BizDeskDesktopApp:
     def _build_settings_tab(self) -> None:
         portal_card = ttk.Frame(self.tab_settings, style="Card.TFrame", padding=12)
         portal_card.pack(fill="x", pady=(0, 10))
-        tk.Label(portal_card, text="Independent GeM Portal Launcher", font=("Segoe UI", 10, "bold"), bg=PALETTE["card"]).pack(anchor="w", pady=(0, 6))
+        tk.Label(portal_card, text="Independent Portal Launcher", font=("Segoe UI", 10, "bold"), bg=PALETTE["card"]).pack(anchor="w", pady=(0, 6))
         tk.Label(
             portal_card,
-            text="Launches official https://*.gem.gov.in pages in a dedicated desktop app window (Edge/Chrome --app mode) without requiring any browser extension.",
+            text="Launches any procurement portal (GeM, IREPS, eProcure, or custom URL) in a dedicated desktop app window (Edge/Chrome --app mode). Tick the option below to open a regular window with the built-in assistant extension (selector mapping, bid collector, auction guard).",
             bg=PALETTE["card"],
             fg=PALETTE["muted"],
             wraplength=900,
             justify="left",
         ).pack(anchor="w", pady=(0, 8))
+
+        self.use_extension_var = tk.BooleanVar(value=False)
+        ttk.Checkbutton(portal_card, text="Load assistant extension (Chrome with your profile; Edge fallback)", variable=self.use_extension_var).pack(anchor="w", pady=(0, 8))
+        ttk.Button(portal_card, text="How do I map selectors?", command=self._show_selector_guide).pack(anchor="w", pady=(0, 8))
 
         self.portal_url_var = tk.StringVar(value=self.settings.gem_portal_url)
         url_row = ttk.Frame(portal_card, style="Header.TFrame")
@@ -408,9 +412,10 @@ class BizDeskDesktopApp:
 
         preset_row = ttk.Frame(portal_card, style="Header.TFrame")
         preset_row.pack(fill="x")
-        ttk.Button(preset_row, text="All Ongoing Bids", command=lambda: self.portal_url_var.set("https://bidplus.gem.gov.in/all-bids")).pack(side="left", padx=(0, 6))
+        ttk.Button(preset_row, text="GeM Ongoing Bids", command=lambda: self.portal_url_var.set("https://bidplus.gem.gov.in/all-bids")).pack(side="left", padx=(0, 6))
         ttk.Button(preset_row, text="GeM Home", command=lambda: self.portal_url_var.set("https://gem.gov.in")).pack(side="left", padx=(0, 6))
-        ttk.Button(preset_row, text="BidPlus Portal", command=lambda: self.portal_url_var.set("https://bidplus.gem.gov.in")).pack(side="left")
+        ttk.Button(preset_row, text="IREPS", command=lambda: self.portal_url_var.set("https://www.ireps.gov.in")).pack(side="left", padx=(0, 6))
+        ttk.Button(preset_row, text="eProcure", command=lambda: self.portal_url_var.set("https://eprocure.gov.in")).pack(side="left")
 
         pref_card = ttk.Frame(self.tab_settings, style="Card.TFrame", padding=12)
         pref_card.pack(fill="x")
@@ -850,7 +855,23 @@ class BizDeskDesktopApp:
 
     # ---------------- PORTAL & SETTINGS HANDLERS ----------------
 
-    def _quick_open_gem(self) -> None:
+    def _show_selector_guide(self) -> None:
+        messagebox.showinfo(
+            "Mapping selectors for a portal",
+            "Selectors tell the assistant where to find things (price, timer, bid box...) on a portal's pages.\n\n"
+            "1. Tick 'Load assistant extension', enter the portal URL (e.g. ireps.gov.in) and click Launch App Window.\n"
+            "   Chrome (your own profile): first time only, turn on Developer mode on chrome://extensions, click 'Load unpacked' and pick the folder shown. "
+            "Edge is used instead (separate profile) only if Chrome isn't installed.\n"
+            "2. Log in to the portal and go to the auction page.\n"
+            "3. The 'Auto-Bid' panel appears on the page itself (bottom-left); no toolbar needed. "
+            "For selector mapping, click the puzzle-piece icon, pin 'thebizdeskAssistant', and open its popup.\n"
+            "4. In the popup open Settings > 'Selectors for This Site'.\n"
+            "5. Pick a field (e.g. currentL1Price), click 'Pick on page', then click that element on the page.\n"
+            "6. Reopen the popup and press 'Test' to confirm it reads the right value. Repeat for each field.\n\n"
+            "Selectors are saved per website, so GeM and IREPS keep separate mappings.",
+        )
+
+    def _quick_open_portal(self) -> None:
         self._launch_url(self.portal_url_var.get())
 
     def _launch_portal_from_settings(self) -> None:
@@ -858,10 +879,10 @@ class BizDeskDesktopApp:
 
     def _launch_url(self, url: str) -> None:
         try:
-            msg = launch_gem_portal(url, app_mode=True)
+            msg = launch_portal_window(url, app_mode=True, with_extension=bool(self.use_extension_var.get()))
             self.settings_msg_var.set(msg)
         except Exception as exc:
-            messagebox.showerror("Portal Launch Blocked", str(exc))
+            messagebox.showerror("Portal Launch Error", str(exc))
 
     def _save_preferences(self) -> None:
         try:

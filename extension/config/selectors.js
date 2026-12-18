@@ -131,7 +131,9 @@
         '#ra-live-container',
         '.ra-auction-panel',
         '.reverse-auction-wrapper',
-        '#auction-details'
+        '#auction-details',
+        '#lotBidDetailsRow',
+        'body'
       ],
       raNumber: [
         '[data-gem-field="ra_number"]',
@@ -141,6 +143,7 @@
       ],
       currentL1Price: [
         '[data-gem-field="current_l1"]',
+        '#lotBidDetailsRow tr:first-child td:nth-child(4)',
         '#current_l1_price',
         '#l1_price',
         '.current-l1-price',
@@ -148,6 +151,7 @@
       ],
       userStatus: [
         '[data-gem-field="seller_status"]',
+        '#lotBidDetailsRow tr:first-child td:nth-child(3)',
         '#seller_ra_status',
         '.seller-status-badge',
         '.ra-rank-status'
@@ -161,12 +165,19 @@
       ],
       minDecrementRule: [
         '[data-gem-field="min_decrement"]',
+        '#minIncAmt',
         '#min_decrement_rule',
         '.min-decrement-info',
         '.decrement-rule'
       ],
+      autoExtnUsed: ['#autoExtnUsed'],
+      saleMarker: ['#lotBidDetailsRow', '#bidRate'],
+      lotNumber: ['[id^="lot"][id$="lotNoValue"]'],
+      maxAutoExtn: ['#maxAutoExtn'],
+      autoExtnDuration: ['#durationOfEachAutoExtn'],
       bidInput: [
         '[data-gem-field="counter_bid_input"]',
+        '#bidRate',
         'input#counter_bid_amount',
         'input[name="bid_amount"]',
         'input[name="price"]',
@@ -174,6 +185,7 @@
       ],
       submitButton: [
         '[data-gem-field="submit_bid_btn"]',
+        '#submitBidButton',
         'button#submit_ra_bid',
         'button[name="submit_bid"]',
         '.ra-submit-btn',
@@ -322,7 +334,8 @@
   function extractText(root, selectorList) {
     const el = queryFirst(root, selectorList);
     if (!el) return '';
-    return (el.textContent || '').replace(/\s+/g, ' ').trim();
+    const raw = (typeof el.value === 'string' && el.value.trim()) ? el.value : (el.textContent || '');
+    return raw.replace(/\s+/g, ' ').trim();
   }
 
   function findByLabelText(root, labelPatterns, controlSelector) {
@@ -386,22 +399,113 @@
     return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   }
 
-  async function getEffectiveSelectors() {
+  function normalizeHost(host) {
+    return String(host || '').trim().toLowerCase().replace(/^www\./, '');
+  }
+
+  // Frames report the top page's host so a profile applies to embedded auction frames too.
+  function getCurrentProfileHost() {
+    if (typeof location === 'undefined') return '';
+    try {
+      const origins = location.ancestorOrigins;
+      if (origins && origins.length > 0) {
+        return normalizeHost(new URL(origins[origins.length - 1]).hostname);
+      }
+    } catch (_err) {
+      // Fall through to the frame's own host.
+    }
+    return normalizeHost(location.hostname);
+  }
+
+  async function getEffectiveSelectors(host) {
     if (typeof chrome === 'undefined' || !chrome.storage || !chrome.storage.local) {
       return structuredCloneCompat(DEFAULT_SELECTORS);
     }
+    let effective = structuredCloneCompat(DEFAULT_SELECTORS);
     try {
-      const data = await chrome.storage.local.get(['customSelectors']);
-      if (data && data.customSelectors) {
-        const check = validateSelectorsSchema(data.customSelectors);
-        if (check.valid) {
-          return deepMergeSelectors(DEFAULT_SELECTORS, data.customSelectors);
-        }
+      const data = await chrome.storage.local.get(['customSelectors', 'selectorProfiles']);
+      if (data && data.customSelectors && validateSelectorsSchema(data.customSelectors).valid) {
+        effective = deepMergeSelectors(effective, data.customSelectors);
+      }
+      const profile = data && data.selectorProfiles && data.selectorProfiles[normalizeHost(host || getCurrentProfileHost())];
+      if (profile && validateSelectorsSchema(profile).valid) {
+        effective = deepMergeSelectors(effective, profile);
       }
     } catch (_err) {
-      // Fallback safely to built-in defaults.
+      // Fallback safely to what was merged so far.
     }
-    return structuredCloneCompat(DEFAULT_SELECTORS);
+    return effective;
+  }
+
+  async function saveProfileSelector(host, sectionKey, fieldKey, selectors) {
+    const key = normalizeHost(host);
+    const cleaned = (selectors || []).filter((s) => typeof s === 'string' && s.trim()).map((s) => s.trim());
+    if (!key || !DEFAULT_SELECTORS[sectionKey] || !isPlainObject(DEFAULT_SELECTORS[sectionKey]) || !(fieldKey in DEFAULT_SELECTORS[sectionKey])) {
+      throw new Error('Unknown selector field.');
+    }
+    const data = await chrome.storage.local.get(['selectorProfiles']);
+    const profiles = isPlainObject(data.selectorProfiles) ? data.selectorProfiles : {};
+    const profile = isPlainObject(profiles[key]) ? profiles[key] : {};
+    const section = isPlainObject(profile[sectionKey]) ? profile[sectionKey] : {};
+    if (cleaned.length > 0) {
+      section[fieldKey] = cleaned;
+    } else {
+      delete section[fieldKey];
+    }
+    if (Object.keys(section).length > 0) {
+      profile[sectionKey] = section;
+    } else {
+      delete profile[sectionKey];
+    }
+    if (Object.keys(profile).filter((k) => k !== 'version').length > 0) {
+      profile.version = profile.version || '1.0.0';
+      profiles[key] = profile;
+    } else {
+      delete profiles[key];
+    }
+    await chrome.storage.local.set({ selectorProfiles: profiles });
+  }
+
+  // Builds a short, stable CSS selector for an element (id > name > data-* > class > nth-child path).
+  function buildCssSelector(el) {
+    if (!el || el.nodeType !== 1) return '';
+    const doc = el.ownerDocument;
+    const esc = (v) => (typeof CSS !== 'undefined' && CSS.escape ? CSS.escape(v) : String(v).replace(/([^\w-])/g, '\\$1'));
+    const isUnique = (sel) => {
+      try { return doc.querySelectorAll(sel).length === 1; } catch (_err) { return false; }
+    };
+    const tag = el.tagName.toLowerCase();
+
+    if (el.id && isUnique(`#${esc(el.id)}`)) return `#${esc(el.id)}`;
+    const name = el.getAttribute('name');
+    if (name && isUnique(`${tag}[name="${name.replace(/"/g, '\\"')}"]`)) return `${tag}[name="${name.replace(/"/g, '\\"')}"]`;
+    for (const attr of Array.from(el.attributes)) {
+      if (/^data-/.test(attr.name) && attr.value && attr.value.length < 60) {
+        const sel = `${tag}[${attr.name}="${attr.value.replace(/"/g, '\\"')}"]`;
+        if (isUnique(sel)) return sel;
+      }
+    }
+    const classes = Array.from(el.classList || []).filter((c) => /^[A-Za-z_-][\w-]*$/.test(c));
+    if (classes.length > 0) {
+      const sel = `${tag}.${classes.map(esc).join('.')}`;
+      if (isUnique(sel)) return sel;
+    }
+
+    const parts = [];
+    let node = el;
+    while (node && node.nodeType === 1 && node !== doc.documentElement) {
+      if (node.id && isUnique(`#${esc(node.id)}`)) {
+        parts.unshift(`#${esc(node.id)}`);
+        break;
+      }
+      const nodeTag = node.tagName.toLowerCase();
+      const siblings = node.parentElement ? Array.from(node.parentElement.children).filter((c) => c.tagName === node.tagName) : [];
+      parts.unshift(siblings.length > 1 ? `${nodeTag}:nth-of-type(${siblings.indexOf(node) + 1})` : nodeTag);
+      const candidate = parts.join(' > ');
+      if (isUnique(candidate)) return candidate;
+      node = node.parentElement;
+    }
+    return parts.join(' > ');
   }
 
   const api = {
@@ -413,7 +517,11 @@
     extractText,
     findByLabelText,
     findTextValueByLabel,
-    getEffectiveSelectors
+    getEffectiveSelectors,
+    getCurrentProfileHost,
+    normalizeHost,
+    saveProfileSelector,
+    buildCssSelector
   };
 
   if (typeof globalScope !== 'undefined') {

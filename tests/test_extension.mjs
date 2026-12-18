@@ -20,6 +20,44 @@ const baseArmedState = {
   triggerWindowSec: 60
 };
 
+test('Auction Guard: increasing (IREPS) bids up to the max limit and stops beyond it', () => {
+  const state = { ...baseArmedState, armedRaNumber: 'IREPS-1', direction: 'increase', floorPrice: 1000000, decrementValue: 1000 };
+  const page = { raNumber: 'IREPS-1', isUserL1: false, remainingSeconds: 45 };
+  const ok = auction.evaluateBidGuardrail(state, { ...page, currentL1: 900000 });
+  assert.equal(ok.allowed, true);
+  assert.equal(ok.nextBid, 901000);
+  const exact = auction.evaluateBidGuardrail(state, { ...page, currentL1: 999000 });
+  assert.equal(exact.nextBid, 1000000);
+  assert.equal(exact.allowed, true);
+  const breach = auction.evaluateBidGuardrail(state, { ...page, currentL1: 999500 });
+  assert.equal(breach.reason, 'FLOOR_BREACH');
+  assert.equal(breach.isFloorBreach, true);
+  const mine = auction.evaluateBidGuardrail(state, { ...page, currentL1: 900000, isUserL1: true });
+  assert.equal(mine.reason, 'ALREADY_L1');
+});
+
+test('Auto-bid: respects max attempts and cooldown, and ignores the timer when unreadable', () => {
+  const state = { ...baseArmedState, armedRaNumber: 'IREPS-ACTIVE', direction: 'increase', floorPrice: 1000000,
+    decrementValue: 1000, assistMode: 'auto_rebid', maxBids: 3, cooldownSec: 5, bidsPlaced: 1, lastBidAt: 100000 };
+  assert.equal(auction.checkAutoRetry(state, 102000).reason, 'COOLDOWN');
+  assert.equal(auction.checkAutoRetry(state, 106000).allowed, true);
+  assert.equal(auction.checkAutoRetry({ ...state, bidsPlaced: 3 }, 999999).reason, 'RETRIES_EXHAUSTED');
+  const page = { raNumber: 'IREPS-ACTIVE', currentL1: 900000, isUserL1: false, remainingSeconds: NaN };
+  assert.equal(auction.evaluateBidGuardrail(state, page).allowed, true);
+  assert.equal(auction.evaluateBidGuardrail({ ...state, assistMode: 'stage_submit' }, page).reason, 'TOO_CLOSE_TO_END');
+});
+
+test('Auto-bid: places the opening bid when there are no bids yet', () => {
+  const state = { ...baseArmedState, armedRaNumber: 'IREPS-ACTIVE', direction: 'increase', floorPrice: 1000000,
+    decrementValue: 1000, assistMode: 'auto_rebid', maxBids: 3, cooldownSec: 5 };
+  const page = { raNumber: 'IREPS-ACTIVE', currentL1: NaN, isUserL1: null, noBids: true, openingBid: 500000, remainingSeconds: NaN };
+  const res = auction.evaluateBidGuardrail(state, page);
+  assert.equal(res.allowed, true);
+  assert.equal(res.nextBid, 500000);
+  assert.equal(auction.evaluateBidGuardrail(state, { ...page, openingBid: NaN }).reason, 'NO_OPENING_BID');
+  assert.equal(auction.evaluateBidGuardrail(state, { ...page, openingBid: 2000000 }).reason, 'FLOOR_BREACH');
+});
+
 test('Auction Guard: blocks when L1 == floorPrice', () => {
   const res = auction.evaluateBidGuardrail(baseArmedState, {
     raNumber: 'GEM/2026/R/908877',
@@ -129,6 +167,33 @@ test('Auction helpers: parseRupeeAmount and parseRemainingSeconds', () => {
   assert.equal(auction.parseRemainingSeconds('1h 2m 5s'), 3725);
 });
 
+test('Selectors: per-site profiles override defaults and save/clear', async () => {
+  const store = {};
+  globalThis.chrome = {
+    storage: {
+      local: {
+        get: async (keys) => Object.fromEntries(keys.filter((k) => k in store).map((k) => [k, store[k]])),
+        set: async (obj) => { Object.assign(store, obj); }
+      }
+    }
+  };
+  try {
+    await selectors.saveProfileSelector('www.IREPS.gov.in', 'auction', 'currentL1Price', ['#ireps_l1']);
+    assert.deepEqual(Object.keys(store.selectorProfiles), ['ireps.gov.in']);
+
+    const ireps = await selectors.getEffectiveSelectors('ireps.gov.in');
+    assert.deepEqual(ireps.auction.currentL1Price, ['#ireps_l1']);
+    const other = await selectors.getEffectiveSelectors('gem.gov.in');
+    assert.deepEqual(other.auction.currentL1Price, selectors.DEFAULT_SELECTORS.auction.currentL1Price);
+
+    await assert.rejects(() => selectors.saveProfileSelector('ireps.gov.in', 'auction', 'bogus', ['#x']));
+    await selectors.saveProfileSelector('ireps.gov.in', 'auction', 'currentL1Price', []);
+    assert.deepEqual(store.selectorProfiles, {});
+  } finally {
+    delete globalThis.chrome;
+  }
+});
+
 test('Selectors: schema validation and deep merge', () => {
   assert.equal(selectors.validateSelectorsSchema({ bidsList: { card: ['.my-card'] } }).valid, true);
   assert.equal(selectors.validateSelectorsSchema({ unknownKey: {} }).valid, false);
@@ -160,7 +225,7 @@ test('Security & Manifest V3 static verification', () => {
   const extDir = path.join(rootDir, 'extension');
   const manifest = JSON.parse(fs.readFileSync(path.join(extDir, 'manifest.json'), 'utf8'));
   assert.equal(manifest.manifest_version, 3);
-  assert.deepEqual(manifest.host_permissions, ['https://*.gem.gov.in/*']);
+  assert.deepEqual(manifest.host_permissions, ['https://*/*', 'http://*/*']);
   assert.deepEqual(manifest.permissions, [
     'storage', 'downloads', 'activeTab', 'scripting', 'notifications', 'alarms'
   ]);
@@ -181,6 +246,7 @@ test('Security & Manifest V3 static verification', () => {
     const content = fs.readFileSync(file, 'utf8');
     const matches = content.match(/https?:\/\/[^\s"'`<>)]+/gi) || [];
     for (const url of matches) {
+      if (path.basename(file) === 'manifest.json') continue;
       assert.match(url, /^https:\/\/(\*\.|bidplus\.)?gem\.gov\.in/i, `Unexpected URL in ${file}: ${url}`);
     }
     assert.equal(/\beval\s*\(/.test(content), false, `Forbidden eval() in ${file}`);

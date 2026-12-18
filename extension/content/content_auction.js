@@ -96,24 +96,27 @@
     return null;
   }
 
-  function calculateNextBid(currentL1, decrementType, decrementValue) {
+  function calculateNextBid(currentL1, stepType, stepValue, direction) {
     const l1 = Number(currentL1);
-    const step = Number(decrementValue);
+    const step = Number(stepValue);
     if (!Number.isFinite(l1) || l1 <= 0 || !Number.isFinite(step) || step <= 0) {
       return NaN;
     }
+    const sign = direction === 'increase' ? 1 : -1;
     let raw;
-    if (decrementType === 'percent') {
+    if (stepType === 'percent') {
       if (step >= 100) return NaN;
-      raw = l1 * (1 - step / 100);
+      raw = l1 * (1 + sign * step / 100);
     } else {
-      raw = l1 - step;
+      raw = l1 + sign * step;
     }
     return Math.round(raw * 100) / 100;
   }
 
   /**
    * Strict Safety Assertion Function before touching any DOM input.
+   * direction 'decrease' (reverse auction): bid down, state.floorPrice is the lowest allowed bid.
+   * direction 'increase' (IREPS sale auction): bid up, state.floorPrice is the highest allowed bid.
    */
   function evaluateBidGuardrail(state, pageData) {
     if (!state || state.isArmed !== true) {
@@ -122,30 +125,51 @@
     if (!pageData || !state.armedRaNumber || state.armedRaNumber !== pageData.raNumber) {
       return { allowed: false, nextBid: null, reason: 'RA_NUMBER_MISMATCH' };
     }
-    if (!Number.isFinite(pageData.currentL1) || pageData.currentL1 <= 0) {
-      return { allowed: false, nextBid: null, reason: 'INVALID_L1' };
+    const openingRound = state.direction === 'increase' && pageData.noBids === true;
+    if (openingRound) {
+      if (!Number.isFinite(pageData.openingBid) || pageData.openingBid <= 0) {
+        return { allowed: false, nextBid: null, reason: 'NO_OPENING_BID' };
+      }
+    } else {
+      if (!Number.isFinite(pageData.currentL1) || pageData.currentL1 <= 0) {
+        return { allowed: false, nextBid: null, reason: 'INVALID_L1' };
+      }
+      if (pageData.isUserL1 === true) {
+        return { allowed: false, nextBid: null, reason: 'ALREADY_L1' };
+      }
+      if (pageData.isUserL1 !== false) {
+        return { allowed: false, nextBid: null, reason: 'UNKNOWN_SELLER_STATUS' };
+      }
     }
-    if (pageData.isUserL1 === true) {
-      return { allowed: false, nextBid: null, reason: 'ALREADY_L1' };
-    }
-    if (pageData.isUserL1 !== false) {
-      return { allowed: false, nextBid: null, reason: 'UNKNOWN_SELLER_STATUS' };
-    }
-    if (!Number.isFinite(pageData.remainingSeconds) || pageData.remainingSeconds <= 3) {
-      return { allowed: false, nextBid: null, reason: 'TOO_CLOSE_TO_END' };
-    }
-    if (!Number.isFinite(state.triggerWindowSec) || pageData.remainingSeconds > state.triggerWindowSec) {
-      return { allowed: false, nextBid: null, reason: 'OUTSIDE_TRIGGER_WINDOW' };
+    // Auto-bid mode ignores the trigger window and only enforces the end-of-auction cutoff when a timer is readable.
+    const autoMode = state.assistMode === 'auto_rebid';
+    const timerKnown = Number.isFinite(pageData.remainingSeconds);
+    if (autoMode) {
+      if (timerKnown && pageData.remainingSeconds <= 3) {
+        return { allowed: false, nextBid: null, reason: 'TOO_CLOSE_TO_END' };
+      }
+    } else {
+      if (!timerKnown || pageData.remainingSeconds <= 3) {
+        return { allowed: false, nextBid: null, reason: 'TOO_CLOSE_TO_END' };
+      }
+      if (!Number.isFinite(state.triggerWindowSec) || pageData.remainingSeconds > state.triggerWindowSec) {
+        return { allowed: false, nextBid: null, reason: 'OUTSIDE_TRIGGER_WINDOW' };
+      }
     }
     if (!Number.isFinite(state.floorPrice) || state.floorPrice <= 0) {
       return { allowed: false, nextBid: null, reason: 'INVALID_FLOOR_PRICE' };
     }
 
-    const nextBid = calculateNextBid(pageData.currentL1, state.decrementType, state.decrementValue);
-    if (!Number.isFinite(nextBid) || nextBid <= 0 || nextBid >= pageData.currentL1) {
+    const increasing = state.direction === 'increase';
+    const nextBid = openingRound
+      ? pageData.openingBid
+      : calculateNextBid(pageData.currentL1, state.decrementType, state.decrementValue, state.direction);
+    const movesRightWay = openingRound || (increasing ? nextBid > pageData.currentL1 : nextBid < pageData.currentL1);
+    if (!Number.isFinite(nextBid) || nextBid <= 0 || !movesRightWay) {
       return { allowed: false, nextBid: null, reason: 'INVALID_NEXT_BID' };
     }
-    if (nextBid < state.floorPrice) {
+    const breach = increasing ? nextBid > state.floorPrice : nextBid < state.floorPrice;
+    if (breach) {
       return { allowed: false, nextBid, reason: 'FLOOR_BREACH', isFloorBreach: true };
     }
 
@@ -167,6 +191,12 @@
       if (bodyMatch) raNumber = bodyMatch[0].toUpperCase();
     }
 
+    const isSaleAuction = Boolean(selLib.queryFirst(doc, sel.auction.saleMarker));
+    if (!raNumber && isSaleAuction) {
+      const lotNo = selLib.extractText(doc, sel.auction.lotNumber);
+      raNumber = lotNo ? `IREPS-LOT-${lotNo}` : 'IREPS-ACTIVE';
+    }
+
     if (!raNumber) return null;
 
     const l1Text = selLib.extractText(container, sel.auction.currentL1Price)
@@ -180,9 +210,9 @@
 
     let isUserL1 = null;
     if (statusText) {
-      if (statusText.includes('you are l1') || /\brank\s*[:\-]?\s*l1\b/.test(statusText) || statusText === 'l1') {
+      if (statusText.includes('you are l1') || /\brank\s*[:\-]?\s*l1\b/.test(statusText) || statusText === 'l1' || statusText.includes('my bid')) {
         isUserL1 = true;
-      } else if (statusText.includes('outbid') || /\bl[2-9]\b/.test(statusText) || statusText.includes('not l1')) {
+      } else if (statusText.includes('outbid') || /\bl[2-9]\b/.test(statusText) || statusText.includes('not l1') || statusText.includes('other bid')) {
         isUserL1 = false;
       }
     }
@@ -197,13 +227,31 @@
 
     const otpOrDscOpen = Boolean(selLib.queryFirst(doc, sel.auction.otpOrDscIndicator));
 
+    const noBids = isSaleAuction && !Number.isFinite(currentL1) && !statusText;
+    let openingBid = NaN;
+    if (noBids) {
+      const inputEl = selLib.queryFirst(doc, sel.auction.bidInput);
+      openingBid = parseRupeeAmount(inputEl ? inputEl.value : '');
+      if (!Number.isFinite(openingBid) && detectedMinDecrement && detectedMinDecrement.type === 'fixed') {
+        openingBid = detectedMinDecrement.value;
+      }
+    }
+
+    const extnUsed = selLib.extractText(doc, sel.auction.autoExtnUsed);
+    const extnMax = selLib.extractText(doc, sel.auction.maxAutoExtn);
+    const extnDuration = selLib.extractText(doc, sel.auction.autoExtnDuration);
+
     return {
       raNumber,
+      direction: isSaleAuction ? 'increase' : 'decrease',
       currentL1,
+      noBids,
+      openingBid,
       isUserL1,
       remainingSeconds,
       minDecrementRuleText,
       detectedMinDecrement,
+      autoExtension: extnUsed || extnMax ? { used: extnUsed, max: extnMax, duration: extnDuration } : null,
       otpOrDscOpen
     };
   }
@@ -246,6 +294,27 @@
     }
     const ui = getSharedUI();
     if (ui) ui.updateHud({ mode: 'IDLE' });
+  }
+
+  function checkAutoRetry(state, now) {
+    const maxBids = Number(state.maxBids);
+    if (!Number.isFinite(maxBids) || maxBids < 1) {
+      return { allowed: false, reason: 'INVALID_MAX_BIDS' };
+    }
+    if ((state.bidsPlaced || 0) >= maxBids) {
+      return { allowed: false, reason: 'RETRIES_EXHAUSTED' };
+    }
+    const cooldownMs = (Number.isFinite(state.cooldownSec) ? state.cooldownSec : 5) * 1000;
+    if (state.lastBidAt && now - state.lastBidAt < cooldownMs) {
+      return { allowed: false, reason: 'COOLDOWN' };
+    }
+    return { allowed: true, reason: 'OK' };
+  }
+
+  function notifyUser(title, message) {
+    if (typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.sendMessage) {
+      chrome.runtime.sendMessage({ action: 'NOTIFY_USER', title, message }).catch(() => {});
+    }
   }
 
   async function evaluateLiveAuctionTick() {
@@ -299,6 +368,49 @@
         || selLib.findByLabelText(document, ['Counter Bid', 'Bid Amount', 'Price'], 'input');
       if (!inputEl) return;
 
+      if (armedState.assistMode === 'auto_rebid') {
+        const gate = checkAutoRetry(armedState, Date.now());
+        if (gate.reason === 'RETRIES_EXHAUSTED') {
+          await disarmLocalAndStorage();
+          const msg = `AUTO-BID STOPPED: ${armedState.bidsPlaced} bid attempts used and still outbid. Guard disarmed.`;
+          await appendAuditEvent(pageData.raNumber, 'AUTO_STOPPED', msg);
+          if (ui) {
+            ui.playChime('danger');
+            ui.showBanner(msg, 'danger');
+          }
+          notifyUser('Auto-bid stopped — retries used', msg);
+          return;
+        }
+        if (!gate.allowed) return;
+
+        const autoSubmitBtn = selLib.queryFirst(document, selectors.auction.submitButton);
+        if (!autoSubmitBtn) {
+          await disarmLocalAndStorage();
+          await appendAuditEvent(pageData.raNumber, 'AUTO_STOPPED', 'Auto-bid stopped: submit button not found on page.');
+          notifyUser('Auto-bid stopped', 'Submit button not found on page.');
+          return;
+        }
+
+        // Persist the attempt BEFORE clicking: a page reload after submit must not reset the retry counter.
+        armedState = { ...armedState, bidsPlaced: (armedState.bidsPlaced || 0) + 1, lastBidAt: Date.now() };
+        await chrome.storage.local.set({ auctionArmedState: armedState });
+        injectBidValue(inputEl, decision.nextBid);
+        setTimeout(() => {
+          try {
+            autoSubmitBtn.click();
+          } catch (_err) {
+            // Ignore click error if page changed
+          }
+        }, 600);
+
+        const bidText = ui ? ui.formatINR(decision.nextBid) : String(decision.nextBid);
+        await appendAuditEvent(
+          pageData.raNumber,
+          'BID_PLACED',
+          `Auto-bid ${armedState.bidsPlaced}/${armedState.maxBids}: ${bidText} submitted.`
+        );
+        return;
+      }
       const submitMode = armedState.assistMode === 'stage_submit';
       const nextBid = decision.nextBid;
 
@@ -375,6 +487,14 @@
     }, 2000);
   }
 
+  if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.onChanged) {
+    chrome.storage.onChanged.addListener((changes, area) => {
+      if (area === 'local' && changes.auctionArmedState) {
+        syncArmedStateFromStorage().then(() => evaluateLiveAuctionTick()).catch(() => {});
+      }
+    });
+  }
+
   if (typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.onMessage) {
     chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
       (async () => {
@@ -414,6 +534,7 @@
     parseRemainingSeconds,
     parseMinDecrementRule,
     calculateNextBid,
+    checkAutoRetry,
     evaluateBidGuardrail,
     scrapeAuctionPage,
     injectBidValue

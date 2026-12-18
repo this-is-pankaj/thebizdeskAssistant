@@ -40,6 +40,8 @@ DEFAULT_SKU_JSON = str(
     else (ROOT_DIR / "catalogue_prep" / "sku_draft.json")
 )
 SETTINGS_PATH = Path.home() / ".thebizdeskAssistant" / "desktop_settings.json"
+EXTENSION_INSTALL_DIR = SETTINGS_PATH.parent / "extension"
+BROWSER_PROFILE_DIR = SETTINGS_PATH.parent / "browser_profile"
 
 
 @dataclass
@@ -274,15 +276,19 @@ def filter_tender_rows(
     return out
 
 
-def is_allowed_gem_url(url: str) -> bool:
-    """Ensure portal launcher only opens official https://*.gem.gov.in URLs."""
-    try:
-        parsed = urlparse(url.strip())
-        return parsed.scheme == "https" and (
-            parsed.hostname == "gem.gov.in" or (parsed.hostname or "").endswith(".gem.gov.in")
-        )
-    except Exception:
-        return False
+def normalize_portal_url(url: str) -> str:
+    """Normalize any http/https portal URL (auto-prefixing https:// if omitted)."""
+    cleaned = (url or "").strip()
+    if not cleaned:
+        raise ValueError("Please enter a portal URL.")
+    if "://" not in cleaned:
+        if re.match(r"^[a-zA-Z][a-zA-Z0-9+.-]*:(?!\d)", cleaned):
+            raise ValueError("Enter a valid http:// or https:// website URL.")
+        cleaned = f"https://{cleaned}"
+    parsed = urlparse(cleaned)
+    if parsed.scheme not in {"http", "https"} or not parsed.netloc:
+        raise ValueError("Enter a valid http:// or https:// website URL.")
+    return cleaned
 
 
 def find_browser_executable() -> Optional[str]:
@@ -302,21 +308,113 @@ def find_browser_executable() -> Optional[str]:
     return None
 
 
-def launch_gem_portal(url: str, app_mode: bool = True) -> str:
+def find_edge_executable() -> Optional[str]:
+    for cand in (
+        shutil.which("msedge"),
+        r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
+        r"C:\Program Files\Microsoft\Edge\Application\msedge.exe",
+    ):
+        if cand and Path(cand).exists():
+            return str(cand)
+    return None
+
+
+def find_chrome_executable() -> Optional[str]:
+    for cand in (
+        shutil.which("chrome"),
+        r"C:\Program Files\Google\Chrome\Application\chrome.exe",
+        r"C:\Program Files (x86)\Google\Chrome\Application\chrome.exe",
+        os.path.expandvars(r"%LOCALAPPDATA%\Google\Chrome\Application\chrome.exe"),
+    ):
+        if cand and Path(cand).exists():
+            return str(cand)
+    return None
+
+
+def chrome_has_extension(user_data_dir: Optional[Path] = None, extension_dir: Optional[Path] = None) -> bool:
+    """True if any Chrome profile already has the extension folder loaded (Load unpacked)."""
+    base = user_data_dir or Path(os.path.expandvars(r"%LOCALAPPDATA%\Google\Chrome\User Data"))
+    needle = str(extension_dir or EXTENSION_INSTALL_DIR).lower().replace("\\", "\\\\")
+    if not base.is_dir():
+        return False
+    for prefs in list(base.glob("*/Secure Preferences")) + list(base.glob("*/Preferences")):
+        try:
+            if needle in prefs.read_text(encoding="utf-8", errors="ignore").lower():
+                return True
+        except OSError:
+            continue
+    return False
+
+
+def get_bundled_extension_dir() -> Path:
+    return BUNDLE_DIR / "extension"
+
+
+def install_bundled_extension() -> Path:
+    """Copy the bundled extension to a stable per-user folder (the frozen bundle dir is temporary)."""
+    source = get_bundled_extension_dir()
+    if not (source / "manifest.json").exists():
+        raise FileNotFoundError("The assistant extension is not bundled with this build.")
+    shutil.copytree(source, EXTENSION_INSTALL_DIR, dirs_exist_ok=True)
+    return EXTENSION_INSTALL_DIR
+
+
+def build_browser_args(exe: str, target_url: str, app_mode: bool, extension_dir: Optional[Path] = None) -> List[str]:
+    """Build the browser command line. Extension mode needs a normal window (toolbar popup) and its own profile."""
+    if extension_dir is not None:
+        return [
+            exe,
+            f"--user-data-dir={BROWSER_PROFILE_DIR}",
+            f"--load-extension={extension_dir}",
+            "--disable-features=DisableLoadExtensionCommandLineSwitch",
+            "--no-first-run",
+            target_url,
+        ]
+    return [exe, f"--app={target_url}"] if app_mode else [exe, target_url]
+
+
+def launch_portal_window(url: str, app_mode: bool = True, with_extension: bool = False) -> str:
     """
-    Launch GeM portal independently in a dedicated browser app window (no extension required).
+    Launch any procurement portal independently in a dedicated browser window.
+    With with_extension=True: Chrome (your own profile, extension loaded once via Load unpacked) is preferred;
+    Edge with a dedicated profile is the fallback because it can auto-load the extension.
     Returns human-readable launch status.
     """
-    if not is_allowed_gem_url(url):
-        raise ValueError("Only official https://*.gem.gov.in URLs are allowed.")
+    target_url = normalize_portal_url(url)
+
+    if with_extension:
+        extension_dir = install_bundled_extension()
+        chrome = find_chrome_executable()
+        if chrome:
+            if chrome_has_extension():
+                subprocess.Popen([chrome, target_url], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                return "Opened Chrome (your profile) with the assistant extension."
+            subprocess.Popen([chrome, "chrome://extensions", target_url], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            try:
+                os.startfile(str(extension_dir))
+            except (OSError, AttributeError):
+                pass
+            return (
+                "One-time setup in Chrome: on chrome://extensions turn on Developer mode, click 'Load unpacked' "
+                f"and select {extension_dir} (opened in Explorer). Later launches need no setup."
+            )
+
+        edge = find_edge_executable()
+        if not edge:
+            raise RuntimeError("Chrome or Edge was not found; the assistant extension needs one of them.")
+        subprocess.Popen(build_browser_args(edge, target_url, False, extension_dir), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        return "Chrome not found, so opened Edge with the assistant extension (separate profile: log in to the portal once)."
 
     exe = find_browser_executable() if app_mode else None
     if exe:
-        subprocess.Popen([exe, f"--app={url}"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        return f"Opened dedicated GeM window via {Path(exe).name}."
+        subprocess.Popen(build_browser_args(exe, target_url, True), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        return f"Opened dedicated portal window via {Path(exe).name}."
 
-    webbrowser.open(url, new=2)
-    return "Opened GeM portal in default browser."
+    webbrowser.open(target_url, new=2)
+    return "Opened portal in default browser."
+
+
+launch_gem_portal = launch_portal_window
 
 
 def play_chime(kind: str = "alert") -> None:

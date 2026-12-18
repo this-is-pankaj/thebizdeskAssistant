@@ -140,7 +140,19 @@
             <select id="inputAssistMode">
               <option value="stage_alert">Stage Bid + Chime Alert (Recommended)</option>
               <option value="stage_submit">Stage + Click Submit (Stops at OTP/DSC)</option>
+              <option value="auto_rebid">Auto-Bid: keep re-bidding until limit or max attempts</option>
             </select>
+          </div>
+
+          <div id="autoBidOptions" class="form-grid hidden">
+            <div class="form-group">
+              <label for="inputMaxBids">Max Bid Attempts</label>
+              <input type="number" id="inputMaxBids" class="tabular" min="1" max="200" step="1" value="10">
+            </div>
+            <div class="form-group">
+              <label for="inputCooldown">Wait Between Bids (s)</label>
+              <input type="number" id="inputCooldown" class="tabular" min="2" max="60" step="1" value="5">
+            </div>
           </div>
 
           <p id="guardrailValidationMsg" class="validation-error hidden" role="alert"></p>
@@ -237,6 +249,26 @@
             <button id="btnTestChime" class="btn btn-secondary">Test Chime (Web Audio)</button>
             <button id="btnSaveSettings" class="btn btn-primary">Save Settings</button>
           </div>
+        </div>
+
+        <div class="card">
+          <h2 class="card-title">Selectors for This Site</h2>
+          <p class="muted-text small-copy">Map page elements for <strong id="profileHostLabel">--</strong>. Click <em>Pick on page</em>, then click the element (the popup will close; reopen to verify).</p>
+          <div class="form-group">
+            <label for="profileFieldSelect">Field</label>
+            <select id="profileFieldSelect"></select>
+          </div>
+          <div class="form-group">
+            <label for="profileSelectorInput">CSS selector</label>
+            <input type="text" id="profileSelectorInput" placeholder="e.g. #l1_price">
+          </div>
+          <div class="btn-row">
+            <button id="btnPickSelector" class="btn btn-primary">Pick on page</button>
+            <button id="btnTestSelector" class="btn btn-outline">Test</button>
+            <button id="btnSaveProfileSelector" class="btn btn-secondary">Save</button>
+            <button id="btnResetProfile" class="btn btn-secondary">Reset Site</button>
+          </div>
+          <p id="profileStatusMsg" class="muted-text small-copy tabular"></p>
         </div>
 
         <div class="card">

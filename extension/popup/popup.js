@@ -46,10 +46,14 @@
     if (!url) return false;
     try {
       const parsed = new URL(url);
-      return parsed.protocol === 'https:' && (parsed.hostname === 'gem.gov.in' || parsed.hostname.endsWith('.gem.gov.in'));
+      return parsed.protocol === 'https:' || parsed.protocol === 'http:';
     } catch (_err) {
       return false;
     }
+  }
+
+  function syncAutoBidOptions() {
+    $('autoBidOptions').classList.toggle('hidden', $('inputAssistMode').value !== 'auto_rebid');
   }
 
   async function queryActiveTab() {
@@ -238,23 +242,36 @@
 
   // ---------------- TAB 2: AUCTION GUARD ----------------
 
-  function validateGuardrails(floorPrice, decrementType, decrementValue, triggerWindowSec, currentL1) {
+  function validateGuardrails(floorPrice, decrementType, decrementValue, triggerWindowSec, currentL1, direction) {
+    const increasing = direction === 'increase';
     if (!Number.isFinite(floorPrice) || floorPrice <= 0) {
-      return 'Floor Price must be a valid amount greater than ₹0.';
+      return `${increasing ? 'Max Bid Limit' : 'Floor Price'} must be a valid amount greater than ₹0.`;
     }
-    if (Number.isFinite(currentL1) && currentL1 > 0 && floorPrice >= currentL1) {
-      return `Floor Price (${formatINR(floorPrice)}) must be strictly less than Current L1 (${formatINR(currentL1)}).`;
+    if (Number.isFinite(currentL1) && currentL1 > 0) {
+      if (increasing && floorPrice <= currentL1) {
+        return `Max Bid Limit (${formatINR(floorPrice)}) must be strictly greater than the current top bid (${formatINR(currentL1)}).`;
+      }
+      if (!increasing && floorPrice >= currentL1) {
+        return `Floor Price (${formatINR(floorPrice)}) must be strictly less than Current L1 (${formatINR(currentL1)}).`;
+      }
     }
     if (!Number.isFinite(decrementValue) || decrementValue <= 0) {
-      return 'Decrement Step must be greater than 0.';
+      return `${increasing ? 'Increment' : 'Decrement'} Step must be greater than 0.`;
     }
     if (decrementType === 'percent' && decrementValue >= 50) {
-      return 'Percentage decrement must be below 50%.';
+      return 'Percentage step must be below 50%.';
     }
     if (!Number.isFinite(triggerWindowSec) || triggerWindowSec < 15 || triggerWindowSec > 300) {
       return 'Trigger Window must be between 15 and 300 seconds.';
     }
     return null;
+  }
+
+  function applyDirectionLabels(direction) {
+    const increasing = direction === 'increase';
+    document.querySelector('label[for="inputFloorPrice"]').textContent = increasing ? 'Max Bid Limit (₹)' : 'Floor Price (₹)';
+    document.querySelector('label[for="inputDecrementType"]').textContent = increasing ? 'Increment Type' : 'Decrement Type';
+    document.querySelector('label[for="inputDecrementValue"]').textContent = increasing ? 'Increment Step' : 'Decrement Step';
   }
 
   async function refreshAuctionTab() {
@@ -299,8 +316,17 @@
     }
 
     $('raMinDecrementHint').textContent = d.minDecrementRuleText
-      ? `Portal Rule: ${d.minDecrementRuleText}`
-      : 'No minimum decrement rule detected on page.';
+      ? `Portal minimum step: ${d.minDecrementRuleText}`
+      : 'No minimum step detected on page.';
+    if (d.autoExtension) {
+      const ext = d.autoExtension;
+      $('raMinDecrementHint').textContent += ` | Auto-extensions: ${ext.used || '?'} of ${ext.max || '?'}${ext.duration ? ` (each ${ext.duration})` : ''}`;
+    }
+    applyDirectionLabels(d.direction);
+
+    if (d.direction === 'increase') {
+      statusPill.textContent = d.isUserL1 === true ? 'MY BID LEADS' : (d.isUserL1 === false ? 'OUTBID' : 'MONITORING');
+    }
 
     if (isNewRa) {
       const saved = configs[d.raNumber];
@@ -310,6 +336,9 @@
         $('inputDecrementValue').value = saved.decrementValue || '';
         $('inputTriggerWindow').value = saved.triggerWindowSec || 60;
         $('inputAssistMode').value = saved.assistMode || 'stage_alert';
+        $('inputMaxBids').value = saved.maxBids || 10;
+        $('inputCooldown').value = saved.cooldownSec || 5;
+        syncAutoBidOptions();
       } else if (d.detectedMinDecrement && d.detectedMinDecrement.value) {
         $('inputDecrementType').value = d.detectedMinDecrement.type;
         $('inputDecrementValue').value = d.detectedMinDecrement.value;
@@ -363,12 +392,14 @@
   }
 
   function wireAuctionControls() {
+    $('inputAssistMode').addEventListener('change', syncAutoBidOptions);
+
     $('btnArmGuard').addEventListener('click', () => {
       const errBox = $('guardrailValidationMsg');
       errBox.classList.add('hidden');
 
       if (!currentAuctionData || !currentAuctionData.raNumber) {
-        errBox.textContent = 'Open a live GeM Reverse Auction tab first.';
+        errBox.textContent = 'Open a live auction page first.';
         errBox.classList.remove('hidden');
         return;
       }
@@ -377,7 +408,10 @@
       const decrementType = $('inputDecrementType').value;
       const decrementValue = parseFloat($('inputDecrementValue').value);
       const triggerWindowSec = parseInt($('inputTriggerWindow').value, 10);
-      const err = validateGuardrails(floorPrice, decrementType, decrementValue, triggerWindowSec, currentAuctionData.currentL1);
+      const autoMode = $('inputAssistMode').value === 'auto_rebid';
+      // Auto-bid ignores the trigger window, so don't let its value block arming.
+      const err = validateGuardrails(floorPrice, decrementType, decrementValue, autoMode ? 60 : triggerWindowSec, currentAuctionData.currentL1, currentAuctionData.direction)
+        || (autoMode && !(parseInt($('inputMaxBids').value, 10) >= 1) ? 'Max Bid Attempts must be at least 1.' : null);
 
       if (err) {
         errBox.textContent = err;
@@ -386,8 +420,12 @@
       }
 
       const stepLabel = decrementType === 'percent' ? `${decrementValue}%` : formatINR(decrementValue);
+      const up = currentAuctionData.direction === 'increase';
+      const modeText = autoMode
+        ? `AUTO-BID up to ${parseInt($('inputMaxBids').value, 10)} attempts, ${$('inputCooldown').value}s apart (submits bids without further confirmation)`
+        : `when < ${triggerWindowSec}s remain`;
       $('armConfirmSummary').textContent =
-        `Confirm Guardrails for ${currentAuctionData.raNumber}: Counter-bid down to Floor ${formatINR(floorPrice)} in ${stepLabel} steps when < ${triggerWindowSec}s remain?`;
+        `Confirm Guardrails for ${currentAuctionData.raNumber}: Counter-bid ${up ? 'up to Max' : 'down to Floor'} ${formatINR(floorPrice)} in ${stepLabel} steps ${modeText}?`;
       $('armConfirmBox').classList.remove('hidden');
     });
 
@@ -400,11 +438,15 @@
 
       const config = {
         raNumber: currentAuctionData.raNumber,
+        direction: currentAuctionData.direction === 'increase' ? 'increase' : 'decrease',
         floorPrice: parseFloat($('inputFloorPrice').value),
         decrementType: $('inputDecrementType').value,
         decrementValue: parseFloat($('inputDecrementValue').value),
         triggerWindowSec: parseInt($('inputTriggerWindow').value, 10),
-        assistMode: $('inputAssistMode').value
+        assistMode: $('inputAssistMode').value,
+        maxBids: parseInt($('inputMaxBids').value, 10) || 10,
+        cooldownSec: Math.max(2, parseInt($('inputCooldown').value, 10) || 5),
+        bidsPlaced: 0
       };
 
       const stored = await chrome.storage.local.get(['auctionConfigs', 'auctionAuditLog']);
@@ -654,7 +696,7 @@
     });
 
     $('btnExportSelectors').addEventListener('click', async () => {
-      const effective = await window.GeMSelectors.getEffectiveSelectors();
+      const effective = await window.GeMSelectors.getEffectiveSelectors(getActiveHost());
       const blob = new Blob([JSON.stringify(effective, null, 2)], { type: 'application/json' });
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
@@ -690,6 +732,102 @@
     });
   }
 
+  function getActiveHost() {
+    try {
+      return window.GeMSelectors.normalizeHost(new URL(activeTabUrl).hostname);
+    } catch (_err) {
+      return '';
+    }
+  }
+
+  async function loadProfileSelectorInput() {
+    const [sectionKey, fieldKey] = $('profileFieldSelect').value.split('.');
+    const effective = await window.GeMSelectors.getEffectiveSelectors(getActiveHost());
+    const list = (effective[sectionKey] && effective[sectionKey][fieldKey]) || [];
+    $('profileSelectorInput').value = list[0] || '';
+  }
+
+  function wireProfileControls() {
+    const select = $('profileFieldSelect');
+    const defaults = window.GeMSelectors.DEFAULT_SELECTORS;
+    for (const sectionKey of ['auction', 'bidsList', 'catalogue']) {
+      const group = document.createElement('optgroup');
+      group.label = sectionKey;
+      for (const fieldKey of Object.keys(defaults[sectionKey])) {
+        const opt = document.createElement('option');
+        opt.value = `${sectionKey}.${fieldKey}`;
+        opt.textContent = fieldKey;
+        group.appendChild(opt);
+      }
+      select.appendChild(group);
+    }
+
+    const host = getActiveHost();
+    $('profileHostLabel').textContent = host || 'no web page active';
+    const setStatus = (text) => { $('profileStatusMsg').textContent = text; };
+    select.addEventListener('change', () => loadProfileSelectorInput());
+    loadProfileSelectorInput();
+
+    $('btnPickSelector').addEventListener('click', async () => {
+      if (!host || !activeTabId) { setStatus('Open the target website tab first.'); return; }
+      const [sectionKey, fieldKey] = select.value.split('.');
+      try {
+        await chrome.tabs.sendMessage(activeTabId, { action: 'START_SELECTOR_PICK', sectionKey, fieldKey, host });
+      } catch (_err) {
+        // Frames without a reply channel are expected; picker still starts.
+      }
+      window.close();
+    });
+
+    $('btnSaveProfileSelector').addEventListener('click', async () => {
+      if (!host) { setStatus('Open the target website tab first.'); return; }
+      const [sectionKey, fieldKey] = select.value.split('.');
+      const value = $('profileSelectorInput').value.trim();
+      try {
+        if (value) document.createDocumentFragment().querySelector(value);
+        await window.GeMSelectors.saveProfileSelector(host, sectionKey, fieldKey, value ? [value] : []);
+        setStatus(value ? `Saved ${fieldKey} for ${host}.` : `Cleared ${fieldKey} for ${host}.`);
+      } catch (err) {
+        setStatus(`Not saved: ${err.message}`);
+      }
+    });
+
+    $('btnTestSelector').addEventListener('click', async () => {
+      const value = $('profileSelectorInput').value.trim();
+      if (!value || !activeTabId) { setStatus('Enter a selector and open the target tab.'); return; }
+      try {
+        const results = await chrome.scripting.executeScript({
+          target: { tabId: activeTabId, allFrames: true },
+          func: (sel) => {
+            try {
+              const el = document.querySelector(sel);
+              if (!el) return null;
+              const text = (el.value !== undefined && el.value !== '' ? el.value : el.textContent || '').replace(/\s+/g, ' ').trim();
+              return text.slice(0, 80) || '(element found, no text)';
+            } catch (_e) {
+              return null;
+            }
+          },
+          args: [value]
+        });
+        const hit = results.find((r) => r.result);
+        setStatus(hit ? `Reads: ${hit.result}` : 'No element matches this selector.');
+      } catch (err) {
+        setStatus(`Test failed: ${err.message}`);
+      }
+    });
+
+    $('btnResetProfile').addEventListener('click', async () => {
+      if (!host) return;
+      const data = await chrome.storage.local.get(['selectorProfiles']);
+      const profiles = data.selectorProfiles || {};
+      delete profiles[host];
+      await chrome.storage.local.set({ selectorProfiles: profiles });
+      await loadProfileSelectorInput();
+      setStatus(`Cleared custom selectors for ${host}.`);
+    });
+  }
+
   async function init() {
     setupTabs();
     wireBidControls();
@@ -698,6 +836,7 @@
     wireSettingsControls();
 
     await queryActiveTab();
+    wireProfileControls();
     await Promise.all([refreshBidTab(), refreshAuctionTab(), loadSettingsTab()]);
 
     statusPollTimer = setInterval(async () => {
