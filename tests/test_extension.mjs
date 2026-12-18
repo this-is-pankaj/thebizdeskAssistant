@@ -58,6 +58,20 @@ test('Auto-bid: places the opening bid when there are no bids yet', () => {
   assert.equal(auction.evaluateBidGuardrail(state, { ...page, openingBid: 2000000 }).reason, 'FLOOR_BREACH');
 });
 
+test('Snipe: waits for final extension and the seconds window, then bids', () => {
+  const state = { ...baseArmedState, armedRaNumber: 'IREPS-ACTIVE', direction: 'increase', floorPrice: 1000000,
+    decrementValue: 1000, assistMode: 'snipe', snipeSec: 8, maxBids: 1, cooldownSec: 5 };
+  const page = { raNumber: 'IREPS-ACTIVE', currentL1: 900000, isUserL1: false, remainingSeconds: 8, extUsed: 9, extMax: 9 };
+  const ok = auction.evaluateBidGuardrail(state, page);
+  assert.equal(ok.allowed, true);
+  assert.equal(ok.nextBid, 901000);
+  assert.equal(auction.evaluateBidGuardrail(state, { ...page, extUsed: 5 }).reason, 'WAITING_FINAL_EXTENSION');
+  assert.equal(auction.evaluateBidGuardrail({ ...state, waitFinalExtension: false }, { ...page, extUsed: 5 }).allowed, true);
+  assert.equal(auction.evaluateBidGuardrail(state, { ...page, remainingSeconds: 30 }).reason, 'WAITING_SNIPE_WINDOW');
+  assert.equal(auction.evaluateBidGuardrail(state, { ...page, remainingSeconds: 1 }).reason, 'TOO_CLOSE_TO_END');
+  assert.equal(auction.evaluateBidGuardrail(state, { ...page, remainingSeconds: NaN }).reason, 'NO_TIMER');
+});
+
 test('Auction Guard: blocks when L1 == floorPrice', () => {
   const res = auction.evaluateBidGuardrail(baseArmedState, {
     raNumber: 'GEM/2026/R/908877',

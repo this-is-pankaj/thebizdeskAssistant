@@ -54,6 +54,45 @@
     field('attempts', 'Max attempts', '10', 1);
     field('cooldown', 'Wait between (s)', '5', 2);
 
+    const modeRow = document.createElement('label');
+    modeRow.style.cssText = 'display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;';
+    modeRow.appendChild(document.createTextNode('Mode'));
+    els.mode = document.createElement('select');
+    els.mode.style.cssText = 'width:140px;padding:2px 4px;background:#1e293b;color:#fff;border:1px solid #475569;border-radius:4px;';
+    [['auto_rebid', 'Rapid re-bid'], ['snipe', 'Last-seconds bid']].forEach(([v, t]) => {
+      const o = document.createElement('option');
+      o.value = v;
+      o.textContent = t;
+      els.mode.appendChild(o);
+    });
+    els.mode.addEventListener('change', syncModeFields);
+    modeRow.appendChild(els.mode);
+    panel.appendChild(modeRow);
+
+    els.snipeBox = document.createElement('div');
+    panel.appendChild(els.snipeBox);
+    const prevPanel = panel;
+    panel = els.snipeBox;
+    field('snipeSec', 'Bid when secs left', '8', 2);
+    const waitRow = document.createElement('label');
+    waitRow.style.cssText = 'display:flex;align-items:center;gap:6px;margin-bottom:4px;';
+    els.waitFinal = document.createElement('input');
+    els.waitFinal.type = 'checkbox';
+    els.waitFinal.checked = true;
+    waitRow.appendChild(els.waitFinal);
+    waitRow.appendChild(document.createTextNode('Wait for last extension'));
+    panel.appendChild(waitRow);
+    const timerRow = document.createElement('label');
+    timerRow.style.cssText = 'display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;';
+    timerRow.appendChild(document.createTextNode('Timer element'));
+    els.timerSel = document.createElement('input');
+    els.timerSel.placeholder = 'id or CSS selector';
+    els.timerSel.style.cssText = 'width:110px;padding:2px 4px;background:#1e293b;color:#fff;border:1px solid #475569;border-radius:4px;';
+    els.timerSel.addEventListener('change', saveTimerSelector);
+    timerRow.appendChild(els.timerSel);
+    panel.appendChild(timerRow);
+    panel = prevPanel;
+
     els.msg = document.createElement('div');
     els.msg.style.cssText = 'min-height:16px;color:#fca5a5;margin:4px 0;';
     panel.appendChild(els.msg);
@@ -64,6 +103,23 @@
     panel.appendChild(els.toggle);
 
     document.documentElement.appendChild(panel);
+  }
+
+  function syncModeFields() {
+    els.snipeBox.style.display = els.mode.value === 'snipe' ? 'block' : 'none';
+    els.attempts.value = els.mode.value === 'snipe' && els.attempts.value === '10' ? '1' : els.attempts.value;
+  }
+
+  async function saveTimerSelector() {
+    let value = els.timerSel.value.trim();
+    if (/^[A-Za-z_][\w-]*$/.test(value)) value = `#${value}`;
+    els.timerSel.value = value;
+    try {
+      await globalScope.GeMSelectors.saveProfileSelector(globalScope.GeMSelectors.getCurrentProfileHost(), 'auction', 'timeRemaining', value ? [value] : []);
+      els.msg.textContent = '';
+    } catch (err) {
+      els.msg.textContent = 'Could not save timer selector.';
+    }
   }
 
   async function onToggle() {
@@ -94,7 +150,16 @@
     }
     if (!Number.isFinite(step) || step <= 0) { els.msg.textContent = 'Enter an increment above 0.'; return; }
     if (!(maxBids >= 1)) { els.msg.textContent = 'Max attempts must be at least 1.'; return; }
-    if (!window.confirm(`Auto-bid on ${lastData.raNumber}: raise by ${fmt(step)} up to ${fmt(limit)}, max ${maxBids} attempts, ${cooldownSec}s apart. Bids are submitted without further confirmation. Start?`)) {
+    const snipe = els.mode.value === 'snipe';
+    const snipeSec = parseInt(els.snipeSec.value, 10);
+    if (snipe) {
+      if (!(snipeSec >= 2)) { els.msg.textContent = 'Seconds left must be at least 2.'; return; }
+      if (!Number.isFinite(lastData.remainingSeconds)) { els.msg.textContent = 'Timer not readable. Enter the timer element first.'; return; }
+    }
+    const summary = snipe
+      ? `Last-seconds bid on ${lastData.raNumber}: one bid when ${snipeSec}s remain${els.waitFinal.checked ? ' (after the final extension)' : ''}, up to ${fmt(limit)}, max ${maxBids} attempts.`
+      : `Auto-bid on ${lastData.raNumber}: raise by ${fmt(step)} up to ${fmt(limit)}, max ${maxBids} attempts, ${cooldownSec}s apart.`;
+    if (!window.confirm(`${summary} Bids are submitted without further confirmation. Start?`)) {
       return;
     }
 
@@ -105,7 +170,9 @@
       decrementType: 'fixed',
       decrementValue: step,
       triggerWindowSec: 60,
-      assistMode: 'auto_rebid',
+      assistMode: snipe ? 'snipe' : 'auto_rebid',
+      snipeSec,
+      waitFinalExtension: els.waitFinal.checked,
       maxBids,
       cooldownSec,
       bidsPlaced: 0
@@ -147,7 +214,15 @@
         els.step.value = saved.decrementValue || '';
         els.attempts.value = saved.maxBids || 10;
         els.cooldown.value = saved.cooldownSec || 5;
+        if (saved.assistMode === 'snipe') els.mode.value = 'snipe';
+        els.snipeSec.value = saved.snipeSec || 8;
+        els.waitFinal.checked = saved.waitFinalExtension !== false;
       }
+      const prof = (await chrome.storage.local.get(['selectorProfiles'])).selectorProfiles || {};
+      const mine = prof[globalScope.GeMSelectors.getCurrentProfileHost()];
+      const timerSaved = mine && mine.auction && mine.auction.timeRemaining;
+      if (timerSaved && timerSaved[0]) els.timerSel.value = timerSaved[0];
+      syncModeFields();
     }
     if (!els.step.value && lastData.detectedMinDecrement && lastData.detectedMinDecrement.type === 'fixed') {
       els.step.value = lastData.detectedMinDecrement.value;
@@ -156,10 +231,17 @@
     const lead = lastData.noBids ? 'No bids yet' : (lastData.isUserL1 === true ? 'You lead' : (lastData.isUserL1 === false ? 'Outbid' : 'Unknown'));
     const attempts = isArmed ? ` | Attempts ${armed.bidsPlaced || 0}/${armed.maxBids}` : '';
     const top = lastData.noBids ? '-' : fmt(lastData.currentL1);
-    els.status.textContent = `${lastData.raNumber} | Top ${top} | ${lead}${attempts}`;
+    const timer = Number.isFinite(lastData.remainingSeconds) ? `${lastData.remainingSeconds}s left` : 'timer not set';
+    const ext = lastData.autoExtension ? ` | Ext ${lastData.autoExtension.used || 0}/${lastData.autoExtension.max || '?'}` : '';
+    let waiting = '';
+    if (isArmed && armed.assistMode === 'snipe') {
+      const finalExt = armed.waitFinalExtension !== false && Number.isFinite(lastData.extMax) && lastData.extMax > 0 && lastData.extUsed < lastData.extMax;
+      waiting = finalExt ? ' | Waiting for final extension' : ` | Armed: bids at ${armed.snipeSec}s`;
+    }
+    els.status.textContent = `${lastData.raNumber} | Top ${top} | ${lead} | ${timer}${ext}${attempts}${waiting}`;
 
-    for (const key of ['limit', 'step', 'attempts', 'cooldown']) els[key].disabled = isArmed;
-    els.toggle.textContent = isArmed ? 'STOP auto-bid' : 'START auto-bid';
+    for (const key of ['limit', 'step', 'attempts', 'cooldown', 'mode', 'snipeSec', 'waitFinal', 'timerSel']) els[key].disabled = isArmed;
+    els.toggle.textContent = isArmed ? 'STOP auto-bid' : (els.mode.value === 'snipe' ? 'START last-seconds bid' : 'START auto-bid');
     els.toggle.style.background = isArmed ? '#dc2626' : '#16a34a';
   }
 

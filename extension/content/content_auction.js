@@ -142,9 +142,24 @@
       }
     }
     // Auto-bid mode ignores the trigger window and only enforces the end-of-auction cutoff when a timer is readable.
-    const autoMode = state.assistMode === 'auto_rebid';
+    const snipeMode = state.assistMode === 'snipe';
+    const autoMode = state.assistMode === 'auto_rebid' || snipeMode;
     const timerKnown = Number.isFinite(pageData.remainingSeconds);
-    if (autoMode) {
+    if (snipeMode) {
+      if (!timerKnown) {
+        return { allowed: false, nextBid: null, reason: 'NO_TIMER' };
+      }
+      const extKnown = Number.isFinite(pageData.extUsed) && Number.isFinite(pageData.extMax) && pageData.extMax > 0;
+      if (state.waitFinalExtension !== false && extKnown && pageData.extUsed < pageData.extMax) {
+        return { allowed: false, nextBid: null, reason: 'WAITING_FINAL_EXTENSION' };
+      }
+      if (!Number.isFinite(state.snipeSec) || pageData.remainingSeconds > state.snipeSec) {
+        return { allowed: false, nextBid: null, reason: 'WAITING_SNIPE_WINDOW' };
+      }
+      if (pageData.remainingSeconds <= 1) {
+        return { allowed: false, nextBid: null, reason: 'TOO_CLOSE_TO_END' };
+      }
+    } else if (autoMode) {
       if (timerKnown && pageData.remainingSeconds <= 3) {
         return { allowed: false, nextBid: null, reason: 'TOO_CLOSE_TO_END' };
       }
@@ -252,6 +267,8 @@
       minDecrementRuleText,
       detectedMinDecrement,
       autoExtension: extnUsed || extnMax ? { used: extnUsed, max: extnMax, duration: extnDuration } : null,
+      extUsed: parseInt(extnUsed, 10),
+      extMax: parseInt(extnMax, 10),
       otpOrDscOpen
     };
   }
@@ -368,7 +385,7 @@
         || selLib.findByLabelText(document, ['Counter Bid', 'Bid Amount', 'Price'], 'input');
       if (!inputEl) return;
 
-      if (armedState.assistMode === 'auto_rebid') {
+      if (armedState.assistMode === 'auto_rebid' || armedState.assistMode === 'snipe') {
         const gate = checkAutoRetry(armedState, Date.now());
         if (gate.reason === 'RETRIES_EXHAUSTED') {
           await disarmLocalAndStorage();
@@ -484,7 +501,7 @@
     if (pollIntervalId) clearInterval(pollIntervalId);
     pollIntervalId = setInterval(() => {
       evaluateLiveAuctionTick().catch(() => {});
-    }, 2000);
+    }, 1000);
   }
 
   if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.onChanged) {
